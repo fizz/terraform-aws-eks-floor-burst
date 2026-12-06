@@ -1,0 +1,86 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff
+
+      - name: ASCII in descriptions
+        run: scripts/check-ascii.sh
+
+      - uses: terraform-linters/setup-tflint@v4
+
+      - name: tflint
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tflint --init
+          tflint --recursive --minimum-failure-severity=warning
+
+      - name: shellcheck
+        run: shellcheck scripts/*.sh
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        providers: ["floor", "latest"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      # Pins each provider to the lowest version the module supports. The latest leg leaves
+      # the constraints alone. The grep fails the job if a sed matched nothing.
+      - name: pin the providers
+        if: matrix.providers == 'floor'
+        run: |
+          sed -i \
+            -e 's/version = ">= 6.0"/version = "= 6.0.0"/' \
+            -e 's/version = ">= 3.0"/version = "= 3.0.0"/' \
+            -e 's/version = ">= 2.30"/version = "= 2.30.0"/' \
+            versions.tf
+          test "$(grep -c 'version = "= ' versions.tf)" -eq 3
+
+      - name: terraform validate
+        run: |
+          terraform init -backend=false
+          terraform validate
+
+      - name: terraform test
+        run: terraform test
+
+  examples:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        example: [single-zone, two-zone-ebs]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: terraform validate
+        run: |
+          terraform -chdir=examples/${{ matrix.example }} init -backend=false
+          terraform -chdir=examples/${{ matrix.example }} validate
