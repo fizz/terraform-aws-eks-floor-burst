@@ -86,9 +86,70 @@ variable "burst_capacity_type" {
 }
 
 variable "disk_size" {
-  description = "Root volume size in GiB for every node."
+  description = "Root volume size in GiB for every node. Null means 20 without a launch_template. Must stay null with a launch_template, which sets the size itself."
   type        = number
-  default     = 20
+  default     = null
+}
+
+variable "launch_template" {
+  description = "Launch template for every floor and burst group. version must be a number, such as aws_launch_template.this.latest_version: the API stores $Latest and $Default as numbers, and Terraform then plans a change on every run. With a launch template the module sends no disk_size. A template with a custom AMI also needs ami_type = \"CUSTOM\" and node_group_version and release_version left null."
+  type = object({
+    id      = string
+    version = string
+  })
+  default = null
+
+  validation {
+    condition     = var.launch_template == null || can(regex("^lt-[0-9a-f]+$", var.launch_template.id))
+    error_message = "launch_template.id looks like lt-0123456789abcdef0."
+  }
+
+  validation {
+    condition     = var.launch_template == null || can(regex("^[0-9]+$", var.launch_template.version))
+    error_message = "launch_template.version must be a version number, not $Latest or $Default."
+  }
+}
+
+variable "node_group_version" {
+  description = "Kubernetes version for every node group, such as 1.33. Null follows the cluster's version at creation."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.node_group_version == null || can(regex("^[0-9]+\\.[0-9]+$", var.node_group_version))
+    error_message = "node_group_version looks like 1.33."
+  }
+}
+
+variable "release_version" {
+  description = "EKS AMI release version for every node group, such as 1.33.0-20250101. Null takes the latest for the Kubernetes version at creation."
+  type        = string
+  default     = null
+}
+
+variable "update_config" {
+  description = "How many nodes a node group update may take down at once. Set exactly one of max_unavailable (a count) or max_unavailable_percentage."
+  type = object({
+    max_unavailable            = optional(number)
+    max_unavailable_percentage = optional(number)
+  })
+  default  = { max_unavailable = 1 }
+  nullable = false
+
+  validation {
+    condition     = (var.update_config.max_unavailable == null) != (var.update_config.max_unavailable_percentage == null)
+    error_message = "Set exactly one of update_config.max_unavailable and update_config.max_unavailable_percentage."
+  }
+
+  validation {
+    condition     = var.update_config.max_unavailable == null ? true : var.update_config.max_unavailable >= 1 && var.update_config.max_unavailable <= 100
+    error_message = "update_config.max_unavailable must be between 1 and 100."
+  }
+
+  validation {
+    condition     = var.update_config.max_unavailable_percentage == null ? true : var.update_config.max_unavailable_percentage >= 1 && var.update_config.max_unavailable_percentage <= 100
+    error_message = "update_config.max_unavailable_percentage must be between 1 and 100."
+  }
 }
 
 variable "label_prefix" {
@@ -107,10 +168,38 @@ variable "node_role_arn" {
   default     = null
 }
 
+variable "node_role_additional_policy_arns" {
+  description = "Policy ARNs attached to the node role the module creates, on top of the worker, CNI and ECR read-only policies. Ignored when node_role_arn is set: attach them to that role yourself."
+  type        = list(string)
+  default     = []
+  nullable    = false
+}
+
 variable "node_labels" {
   description = "Extra Kubernetes labels on every node, floor and burst."
   type        = map(string)
   default     = {}
+}
+
+variable "floor_labels" {
+  description = "Extra Kubernetes labels on floor nodes only, merged over node_labels. The <prefix>/capacity label always wins."
+  type        = map(string)
+  default     = {}
+  nullable    = false
+}
+
+variable "burst_labels" {
+  description = "Extra Kubernetes labels on burst nodes only, merged over node_labels. The <prefix>/capacity label always wins."
+  type        = map(string)
+  default     = {}
+  nullable    = false
+}
+
+variable "asg_tag_propagate_at_launch" {
+  description = "PropagateAtLaunch on the autoscaler tags of the burst Auto Scaling groups. The autoscaler reads the group's tags, so either value works for it. Set true if a tool re-adds a tag with PropagateAtLaunch=true, such as a park tool restoring k8s.io/cluster-autoscaler/enabled, or the next plan sets it back."
+  type        = bool
+  default     = false
+  nullable    = false
 }
 
 variable "tags" {
@@ -191,6 +280,48 @@ variable "headroom_memory" {
   description = "Memory each placeholder reserves."
   type        = string
   default     = "512Mi"
+}
+
+variable "headroom_memory_limit" {
+  description = "Memory limit on each placeholder. Null sets none. Kubernetes rejects a limit below headroom_memory."
+  type        = string
+  default     = null
+}
+
+variable "headroom_security_context" {
+  description = "Container securityContext for the placeholder, in Terraform field names. Null sets none. run_as_user and run_as_group are numbers."
+  type = object({
+    allow_privilege_escalation = optional(bool)
+    privileged                 = optional(bool)
+    read_only_root_filesystem  = optional(bool)
+    run_as_non_root            = optional(bool)
+    run_as_user                = optional(number)
+    run_as_group               = optional(number)
+    capabilities = optional(object({
+      add  = optional(list(string))
+      drop = optional(list(string))
+    }))
+    seccomp_profile = optional(object({
+      type              = string
+      localhost_profile = optional(string)
+    }))
+    se_linux_options = optional(object({
+      level = optional(string)
+      role  = optional(string)
+      type  = optional(string)
+      user  = optional(string)
+    }))
+  })
+  default = null
+
+  validation {
+    condition = (
+      var.headroom_security_context == null ? true :
+      var.headroom_security_context.seccomp_profile == null ? true :
+      contains(["RuntimeDefault", "Localhost", "Unconfined"], var.headroom_security_context.seccomp_profile.type)
+    )
+    error_message = "headroom_security_context.seccomp_profile.type must be RuntimeDefault, Localhost or Unconfined."
+  }
 }
 
 variable "headroom_image" {
