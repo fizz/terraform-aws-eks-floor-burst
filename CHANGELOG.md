@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0 (unreleased)
+
+Every new input is optional, and its default plans the same as 1.0.0.
+
+- `launch_template` (`{ id, version }`) puts a launch template on every floor and burst group. With it set, the module sends no `disk_size`, and the plan fails if `disk_size` is set. `version` must be a version number; `$Latest` and `$Default` are rejected.
+- `disk_size` now defaults to `null`, which means 20 GiB when there is no launch template.
+- `node_role_additional_policy_arns` attaches more policies to the node role the module creates. It is ignored when `node_role_arn` is set.
+- `update_config` sets `max_unavailable` or `max_unavailable_percentage` on every group, exactly one of the two. Default `{ max_unavailable = 1 }`.
+- `node_group_version` and `release_version` pass through to every group.
+- `floor_labels` and `burst_labels` add labels to one kind of group, merged over `node_labels`. The `<prefix>/capacity` label always wins.
+- `headroom_security_context` sets the placeholder container's `securityContext`, and `headroom_memory_limit` sets its memory limit.
+- `asg_tag_propagate_at_launch` sets `PropagateAtLaunch` on the burst groups' autoscaler tags. Default `false`, as in 1.0.0. Set `true` when a tool re-adds a tag with `PropagateAtLaunch=true`, so plans do not set it back.
+- `scripts/check-ascii.sh` takes the directory to check as an optional argument.
+
 ## 1.0.0 (2026-12-06)
 
 First release.

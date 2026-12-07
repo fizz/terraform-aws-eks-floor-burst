@@ -144,7 +144,66 @@ Lowering works the other way round. Desired above the new maximum is refused as 
 
 ## Inputs
 
-See `variables.tf`. The required ones are `cluster_name`, `oidc_provider_arn`, `zones`, `instance_types`, `cluster_autoscaler_image_tag` and `label_prefix`. `label_prefix` is the domain part of the `<prefix>/capacity` key, which is both the node label (`floor` or `burst`) and the burst taint key (`<prefix>/capacity=burst:NoSchedule`). Use a domain you control, such as `example.com`, so the key cannot collide with another author's. The ones worth reviewing on day one are `ami_type` (must match the instance architecture) and the `headroom_*` sizes.
+The required ones are `cluster_name`, `oidc_provider_arn`, `zones`, `instance_types`, `cluster_autoscaler_image_tag` and `label_prefix`. `label_prefix` is the domain part of the `<prefix>/capacity` key, which is both the node label (`floor` or `burst`) and the burst taint key (`<prefix>/capacity=burst:NoSchedule`). Use a domain you control, such as `example.com`, so the key cannot collide with another author's. The ones worth reviewing on day one are `ami_type` (must match the instance architecture) and the `headroom_*` sizes. `variables.tf` has the full descriptions.
+
+| Input | Type | Default | What it does |
+|---|---|---|---|
+| `cluster_name` | `string` | required | The existing EKS cluster the groups join. |
+| `oidc_provider_arn` | `string` | required | The cluster's IAM OIDC provider, trusted by the autoscaler's IRSA role. |
+| `zones` | `map(object)` | required | Per zone: `subnet_ids`, `floor_size` (default 1), `burst_max` (default 2). |
+| `instance_types` | `list(string)` | required | Floor instance types. |
+| `label_prefix` | `string` | required | Domain prefix of the `<prefix>/capacity` label and taint. |
+| `cluster_autoscaler_image_tag` | `string` | required | Autoscaler image tag, matched to the cluster's minor version. |
+| `name` | `string` | `null` | Prefix for group and role names. Defaults to `cluster_name`. |
+| `burst_instance_types` | `list(string)` | `null` | Burst instance types. Defaults to `instance_types`. |
+| `ami_type` | `string` | `"AL2023_x86_64_STANDARD"` | EKS AMI type for every group. |
+| `burst_capacity_type` | `string` | `"ON_DEMAND"` | `ON_DEMAND` or `SPOT` for burst. The floor is always On-Demand. |
+| `disk_size` | `number` | `null` | Root volume GiB. Null means 20. Must stay null with `launch_template`. |
+| `launch_template` | `object({ id, version })` | `null` | Launch template for every floor and burst group. The module then sends no `disk_size`. `version` must be a number. |
+| `node_group_version` | `string` | `null` | Kubernetes version for every group, such as `1.33`. |
+| `release_version` | `string` | `null` | EKS AMI release version for every group. |
+| `update_config` | `object({ max_unavailable, max_unavailable_percentage })` | `{ max_unavailable = 1 }` | Nodes an update may take down at once. Set exactly one field. |
+| `node_role_arn` | `string` | `null` | Existing node role. Null creates one. |
+| `node_role_additional_policy_arns` | `list(string)` | `[]` | Extra policies on the role the module creates. Ignored when `node_role_arn` is set. |
+| `node_labels` | `map(string)` | `{}` | Labels on every node. |
+| `floor_labels` | `map(string)` | `{}` | Labels on floor nodes, over `node_labels`. The capacity label wins. |
+| `burst_labels` | `map(string)` | `{}` | Labels on burst nodes, over `node_labels`. The capacity label wins. |
+| `tags` | `map(string)` | `{}` | Tags on every AWS resource the module creates. |
+| `asg_tag_propagate_at_launch` | `bool` | `false` | `PropagateAtLaunch` on the burst groups' autoscaler tags. See below. |
+| `enable_cluster_autoscaler` | `bool` | `true` | Install the autoscaler and its IRSA role. |
+| `cluster_autoscaler_chart_version` | `string` | `"9.61.0"` | Upstream chart version. |
+| `cluster_autoscaler_namespace` | `string` | `"kube-system"` | Namespace of the release. |
+| `cluster_autoscaler_service_account` | `string` | `"cluster-autoscaler"` | Service account the IRSA trust is scoped to. |
+| `cluster_autoscaler_extra_args` | `map(string)` | `{}` | Flags merged over the module's four. |
+| `cluster_autoscaler_values` | `list(string)` | `[]` | Extra Helm values documents. |
+| `enable_headroom` | `bool` | `true` | Run the headroom placeholder. |
+| `headroom_replicas` | `number` | `1` | Placeholder pods. |
+| `headroom_cpu` | `string` | `"500m"` | CPU request per placeholder. |
+| `headroom_memory` | `string` | `"512Mi"` | Memory request per placeholder. |
+| `headroom_memory_limit` | `string` | `null` | Memory limit per placeholder. Null sets none. |
+| `headroom_security_context` | `object` | `null` | Container `securityContext` for the placeholder, in Terraform field names. |
+| `headroom_image` | `string` | `"registry.k8s.io/pause:3.9"` | Placeholder image. |
+| `headroom_namespace` | `string` | `"kube-system"` | Namespace of the placeholder. |
+| `headroom_priority_class_name` | `string` | `"floor-burst-headroom"` | The placeholder's PriorityClass. |
+
+### Launch template
+
+```hcl
+module "nodes" {
+  # ... the required inputs ...
+
+  launch_template = {
+    id      = aws_launch_template.nodes.id
+    version = aws_launch_template.nodes.latest_version
+  }
+}
+```
+
+The template applies to every floor and burst group. Set the root volume in its block device mappings and leave `disk_size` null; the node group API rejects both together, and the module fails the plan if `disk_size` is set. Pass a version number, not `$Latest`: the API stores the number, and Terraform would plan a change on every run. A template with a custom AMI also needs `ami_type = "CUSTOM"`, with `node_group_version` and `release_version` left null.
+
+### `asg_tag_propagate_at_launch`
+
+The autoscaler reads tags on the Auto Scaling group, so `PropagateAtLaunch` does not matter to it. It matters to Terraform, which plans a change whenever the live value differs from the input. Leave it `false`, the 1.0.0 value, unless a tool re-adds the tags with `PropagateAtLaunch=true`, such as a park tool that removes `k8s.io/cluster-autoscaler/enabled` and puts it back at unpark. Then set it to `true`, or every plan after an unpark sets the tag back. Changing it on an existing deployment plans a change to every burst group's autoscaler tags.
 
 ## Outputs
 

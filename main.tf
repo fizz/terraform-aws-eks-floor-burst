@@ -18,6 +18,18 @@ locals {
   burst_zones = { for zone, cfg in var.zones : zone => cfg if cfg.burst_max > 0 }
 
   node_role_arn = var.node_role_arn != null ? var.node_role_arn : aws_iam_role.node[0].arn
+
+  # The node group API rejects disk_size alongside a launch template; the volume size then
+  # comes from the template's block device mappings.
+  disk_size = var.launch_template == null ? coalesce(var.disk_size, 20) : null
+
+  # The capacity label is merged last, so floor_labels and burst_labels cannot override it.
+  floor_labels = merge(var.node_labels, var.floor_labels, {
+    (local.capacity_label_key) = "floor"
+  })
+  burst_labels = merge(var.node_labels, var.burst_labels, {
+    (local.capacity_label_key) = "burst"
+  })
 }
 
 # --- node role ---
@@ -49,6 +61,17 @@ resource "aws_iam_role_policy_attachment" "node" {
   policy_arn = "arn:${local.partition}:iam::aws:policy/${each.key}"
 }
 
+# Keyed by list position, not by ARN, so a policy created in the same apply (ARN unknown at
+# plan) still works. The cost: removing an entry re-attaches every entry after it.
+resource "aws_iam_role_policy_attachment" "node_additional" {
+  for_each = var.node_role_arn == null ? {
+    for position, policy_arn in var.node_role_additional_policy_arns : tostring(position) => policy_arn
+  } : {}
+
+  role       = aws_iam_role.node[0].name
+  policy_arn = each.value
+}
+
 # --- floor: always on, untainted, one group per zone ---
 
 resource "aws_eks_node_group" "floor" {
@@ -61,7 +84,17 @@ resource "aws_eks_node_group" "floor" {
   instance_types  = var.instance_types
   ami_type        = var.ami_type
   capacity_type   = "ON_DEMAND"
-  disk_size       = var.disk_size
+  disk_size       = local.disk_size
+  version         = var.node_group_version
+  release_version = var.release_version
+
+  dynamic "launch_template" {
+    for_each = var.launch_template == null ? [] : [var.launch_template]
+    content {
+      id      = launch_template.value.id
+      version = launch_template.value.version
+    }
+  }
 
   scaling_config {
     min_size     = each.value.floor_size
@@ -70,12 +103,11 @@ resource "aws_eks_node_group" "floor" {
   }
 
   update_config {
-    max_unavailable = 1
+    max_unavailable            = var.update_config.max_unavailable
+    max_unavailable_percentage = var.update_config.max_unavailable_percentage
   }
 
-  labels = merge(var.node_labels, {
-    (local.capacity_label_key) = "floor"
-  })
+  labels = local.floor_labels
 
   tags = var.tags
 
@@ -84,9 +116,18 @@ resource "aws_eks_node_group" "floor" {
   # because the node group API rejects min > desired. See "Lessons" in the README.
   lifecycle {
     ignore_changes = [scaling_config[0].desired_size]
+
+    # Checked here only: zones validation guarantees at least one floor group exists.
+    precondition {
+      condition     = var.launch_template == null || var.disk_size == null
+      error_message = "disk_size cannot be set with launch_template: the node group API rejects it. Set the volume size in the launch template's block device mappings."
+    }
   }
 
-  depends_on = [aws_iam_role_policy_attachment.node]
+  depends_on = [
+    aws_iam_role_policy_attachment.node,
+    aws_iam_role_policy_attachment.node_additional,
+  ]
 }
 
 # --- burst: idle nodes still bill, so this group is tainted and the autoscaler sets its size, adding nodes for unschedulable Pending pods ---
@@ -101,7 +142,17 @@ resource "aws_eks_node_group" "burst" {
   instance_types  = coalesce(var.burst_instance_types, var.instance_types)
   ami_type        = var.ami_type
   capacity_type   = var.burst_capacity_type
-  disk_size       = var.disk_size
+  disk_size       = local.disk_size
+  version         = var.node_group_version
+  release_version = var.release_version
+
+  dynamic "launch_template" {
+    for_each = var.launch_template == null ? [] : [var.launch_template]
+    content {
+      id      = launch_template.value.id
+      version = launch_template.value.version
+    }
+  }
 
   scaling_config {
     min_size     = 0
@@ -110,12 +161,11 @@ resource "aws_eks_node_group" "burst" {
   }
 
   update_config {
-    max_unavailable = 1
+    max_unavailable            = var.update_config.max_unavailable
+    max_unavailable_percentage = var.update_config.max_unavailable_percentage
   }
 
-  labels = merge(var.node_labels, {
-    (local.capacity_label_key) = "burst"
-  })
+  labels = local.burst_labels
 
   taint {
     key    = local.burst_taint.key
@@ -131,7 +181,10 @@ resource "aws_eks_node_group" "burst" {
     ignore_changes = [scaling_config[0].desired_size]
   }
 
-  depends_on = [aws_iam_role_policy_attachment.node]
+  depends_on = [
+    aws_iam_role_policy_attachment.node,
+    aws_iam_role_policy_attachment.node_additional,
+  ]
 }
 
 # --- ASG tags for the autoscaler ---
@@ -167,8 +220,9 @@ resource "aws_autoscaling_group_tag" "burst" {
   autoscaling_group_name = aws_eks_node_group.burst[each.value.zone].resources[0].autoscaling_groups[0].name
 
   tag {
-    key                 = each.value.key
-    value               = each.value.value
-    propagate_at_launch = false
+    key   = each.value.key
+    value = each.value.value
+    # The autoscaler reads ASG tags only, so propagation is irrelevant to it, but Terraform diffs it: match whatever re-adds the tag (false keeps v1.0.0 state).
+    propagate_at_launch = var.asg_tag_propagate_at_launch
   }
 }

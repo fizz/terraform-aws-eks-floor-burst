@@ -88,6 +88,48 @@ resource "kubernetes_deployment_v1" "headroom" {
               cpu    = var.headroom_cpu
               memory = var.headroom_memory
             }
+            limits = var.headroom_memory_limit == null ? null : {
+              memory = var.headroom_memory_limit
+            }
+          }
+
+          dynamic "security_context" {
+            for_each = var.headroom_security_context == null ? [] : [var.headroom_security_context]
+            content {
+              allow_privilege_escalation = security_context.value.allow_privilege_escalation
+              privileged                 = security_context.value.privileged
+              read_only_root_filesystem  = security_context.value.read_only_root_filesystem
+              run_as_non_root            = security_context.value.run_as_non_root
+              # The provider types these as strings.
+              run_as_user  = security_context.value.run_as_user == null ? null : tostring(security_context.value.run_as_user)
+              run_as_group = security_context.value.run_as_group == null ? null : tostring(security_context.value.run_as_group)
+
+              dynamic "capabilities" {
+                for_each = security_context.value.capabilities == null ? [] : [security_context.value.capabilities]
+                content {
+                  add  = capabilities.value.add
+                  drop = capabilities.value.drop
+                }
+              }
+
+              dynamic "seccomp_profile" {
+                for_each = security_context.value.seccomp_profile == null ? [] : [security_context.value.seccomp_profile]
+                content {
+                  type              = seccomp_profile.value.type
+                  localhost_profile = seccomp_profile.value.localhost_profile
+                }
+              }
+
+              dynamic "se_linux_options" {
+                for_each = security_context.value.se_linux_options == null ? [] : [security_context.value.se_linux_options]
+                content {
+                  level = se_linux_options.value.level
+                  role  = se_linux_options.value.role
+                  type  = se_linux_options.value.type
+                  user  = se_linux_options.value.user
+                }
+              }
+            }
           }
         }
 
