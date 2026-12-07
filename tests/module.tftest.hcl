@@ -28,6 +28,7 @@ variables {
   cluster_name      = "demo"
   oidc_provider_arn = "arn:aws:iam::111122223333:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE"
   instance_types    = ["t3.large"]
+  label_prefix      = "shingle.dev"
 
   cluster_autoscaler_image_tag = "v1.33.0"
 
@@ -82,7 +83,7 @@ run "taint_and_burst_label_only_on_burst" {
   assert {
     condition = alltrue([for group in aws_eks_node_group.burst :
       length(group.taint) == 1 &&
-      one(group.taint).key == "floor-burst.dev/burst" &&
+      one(group.taint).key == "shingle.dev/burst" &&
       one(group.taint).value == "true" &&
     one(group.taint).effect == "NO_SCHEDULE"])
     error_message = "Burst groups carry exactly the burst taint."
@@ -94,12 +95,12 @@ run "taint_and_burst_label_only_on_burst" {
   }
 
   assert {
-    condition     = alltrue([for group in aws_eks_node_group.burst : group.labels["floor-burst.dev/pool"] == "burst"])
+    condition     = alltrue([for group in aws_eks_node_group.burst : group.labels["shingle.dev/pool"] == "burst"])
     error_message = "Burst nodes are labelled pool=burst."
   }
 
   assert {
-    condition     = alltrue([for group in aws_eks_node_group.floor : group.labels["floor-burst.dev/pool"] == "floor"])
+    condition     = alltrue([for group in aws_eks_node_group.floor : group.labels["shingle.dev/pool"] == "floor"])
     error_message = "Floor nodes are labelled pool=floor."
   }
 }
@@ -175,7 +176,7 @@ run "burst_asgs_get_discovery_and_template_tags" {
   }
 
   assert {
-    condition     = aws_autoscaling_group_tag.burst["us-east-1a|k8s.io/cluster-autoscaler/node-template/taint/floor-burst.dev/burst"].tag[0].value == "true:NoSchedule"
+    condition     = aws_autoscaling_group_tag.burst["us-east-1a|k8s.io/cluster-autoscaler/node-template/taint/shingle.dev/burst"].tag[0].value == "true:NoSchedule"
     error_message = "The taint template lets the autoscaler scale a tainted group from zero."
   }
 }
@@ -191,7 +192,7 @@ run "placeholder_prefers_not_burst_and_tolerates_burst_only" {
   assert {
     condition = (
       kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].affinity[0].node_affinity[0].preferred_during_scheduling_ignored_during_execution[0].weight == 100 &&
-      kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].affinity[0].node_affinity[0].preferred_during_scheduling_ignored_during_execution[0].preference[0].match_expressions[0].key == "floor-burst.dev/pool" &&
+      kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].affinity[0].node_affinity[0].preferred_during_scheduling_ignored_during_execution[0].preference[0].match_expressions[0].key == "shingle.dev/pool" &&
       kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].affinity[0].node_affinity[0].preferred_during_scheduling_ignored_during_execution[0].preference[0].match_expressions[0].operator == "NotIn" &&
       kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].affinity[0].node_affinity[0].preferred_during_scheduling_ignored_during_execution[0].preference[0].match_expressions[0].values == toset(["burst"])
     )
@@ -201,7 +202,7 @@ run "placeholder_prefers_not_burst_and_tolerates_burst_only" {
   assert {
     condition = (
       length(kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].toleration) == 1 &&
-      kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].toleration[0].key == "floor-burst.dev/burst" &&
+      kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].toleration[0].key == "shingle.dev/burst" &&
       kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].toleration[0].operator == "Equal"
     )
     error_message = "The placeholder tolerates the burst taint and nothing else: no keyless toleration, no unschedulable."
@@ -252,7 +253,7 @@ run "autoscaler_args_and_values" {
       yamldecode(helm_release.cluster_autoscaler[0].values[0]).autoDiscovery.clusterName == "demo" &&
       yamldecode(helm_release.cluster_autoscaler[0].values[0]).awsRegion == "us-east-1" &&
       yamldecode(helm_release.cluster_autoscaler[0].values[0]).image.tag == "v1.33.0" &&
-      yamldecode(helm_release.cluster_autoscaler[0].values[0]).nodeSelector["floor-burst.dev/pool"] == "floor"
+      yamldecode(helm_release.cluster_autoscaler[0].values[0]).nodeSelector["shingle.dev/pool"] == "floor"
     )
     error_message = "Auto-discovery, Region, image tag and the floor nodeSelector are set."
   }

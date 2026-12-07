@@ -34,6 +34,7 @@ module "nodes" {
   cluster_name      = aws_eks_cluster.this.name
   oidc_provider_arn = aws_iam_openid_connect_provider.eks.arn
   instance_types    = ["t4g.large"]
+  label_prefix      = "ramparts.dev"
   ami_type          = "AL2023_ARM_64_STANDARD"
 
   # The cluster's Kubernetes minor version. The autoscaler supports only its own minor.
@@ -52,7 +53,7 @@ Then let a scale-to-zero workload onto burst nodes. The module's outputs carry t
 
 ```yaml
 tolerations:
-  - key: floor-burst.dev/burst      # module.nodes.burst_toleration
+  - key: ramparts.dev/burst      # module.nodes.burst_toleration
     operator: Equal
     value: "true"
     effect: NoSchedule
@@ -62,7 +63,7 @@ affinity:                           # module.nodes.prefer_floor_affinity
       - weight: 100
         preference:
           matchExpressions:
-            - key: floor-burst.dev/pool
+            - key: ramparts.dev/pool
               operator: NotIn
               values: ["burst"]
 ```
@@ -145,7 +146,7 @@ Lowering works the other way round. Desired above the new maximum is refused as 
 
 ## Inputs
 
-See `variables.tf`. The required ones are `cluster_name`, `oidc_provider_arn`, `zones`, `instance_types` and `cluster_autoscaler_image_tag`. The ones worth reviewing on day one are `ami_type` (must match the instance architecture), `label_prefix`, and the `headroom_*` sizes.
+See `variables.tf`. The required ones are `cluster_name`, `oidc_provider_arn`, `zones`, `instance_types`, `cluster_autoscaler_image_tag` and `label_prefix`. `label_prefix` is the domain part of the pool label and the burst taint (`<prefix>/pool`, `<prefix>/burst`). Use a domain you control, such as `ramparts.dev`, so the keys cannot collide with another author's. The ones worth reviewing on day one are `ami_type` (must match the instance architecture) and the `headroom_*` sizes.
 
 ## Outputs
 
