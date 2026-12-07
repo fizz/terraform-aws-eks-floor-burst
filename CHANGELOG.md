@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.0 (2026-12-07)
+
+A node group replacement now creates the new group before it deletes the old one, so a floor group no longer drops to zero nodes when its instance type changes.
+
+- Each group name ends in an 8-character hash of the inputs that replace a group: instance types, `ami_type`, capacity type, disk size, the zone's subnets, the node role and the launch template ID. Example: `my-cluster-floor-us-east-1a-4d3ff5db`. Changes EKS makes in place (launch template version, labels, `update_config`, sizes) keep the name.
+- `aws_eks_node_group.floor` and `aws_eks_node_group.burst` are `create_before_destroy`.
+- A precondition fails the plan when a group name is longer than the 63 characters EKS allows.
+- `node_group_name_prefix` is not used: the provider caps the prefix at 37 characters, and `<cluster>-floor-<zone>-` is longer for many GovCloud clusters.
+- The burst ASG tags are not `create_before_destroy`. With it, a plan that replaces one zone's burst group and removes another zone's has a dependency cycle. An old burst group loses its autoscaler tags shortly before it is deleted.
+
+**Upgrade effect:** every existing group is replaced once, create-first, because the names gain the hash. The plan shows one `+/-` per group. For a while the old and new groups run side by side, so the EC2 quota needs room for both. A PodDisruptionBudget that allows zero disruptions stops the old group's drain.
+
 ## 1.1.0 (2026-12-06)
 
 Every new input is optional, and its default plans the same as 1.0.0.

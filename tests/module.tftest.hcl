@@ -129,8 +129,19 @@ run "desired_size_is_ignored_on_both_pools" {
   command = plan
 
   assert {
-    condition     = length(regexall("ignore_changes = \\[scaling_config\\[0\\]\\.desired_size\\]", file("${path.module}/main.tf"))) == 2
+    condition     = length(regexall("ignore_changes +=  *\\[scaling_config\\[0\\]\\.desired_size\\]", file("${path.module}/main.tf"))) == 2
     error_message = "Both node group resources must ignore scaling_config[0].desired_size."
+  }
+}
+
+run "node_groups_are_create_before_destroy" {
+  command = plan
+
+  # A plan for an instance type change then reads +/-, with the new group up before the old one
+  # drains. Only the two node groups: on the ASG tags it causes a cycle (see main.tf).
+  assert {
+    condition     = length(regexall("create_before_destroy += *true", file("${path.module}/main.tf"))) == 2
+    error_message = "aws_eks_node_group.floor and aws_eks_node_group.burst must be create_before_destroy, and nothing else."
   }
 }
 

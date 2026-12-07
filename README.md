@@ -77,6 +77,19 @@ The autoscaler scales a node group, not a zone. EBS volumes are zonal, so a pod 
 
 A zone with `floor_size = 0` gets no floor group, and one with `burst_max = 0` gets no burst group. EKS rejects a group with a maximum of 0. At least one zone needs a floor node, because the autoscaler and the placeholder run there.
 
+## Replacing a group
+
+Some changes replace a node group: `instance_types` (or `burst_instance_types`), `ami_type`, `burst_capacity_type`, `disk_size`, a zone's `subnet_ids`, the node role, and the launch template ID. Each group name ends in an 8-character hash of these inputs, such as `my-cluster-floor-us-east-1a-4d3ff5db`. A replacement therefore gets a new name, and both groups are `create_before_destroy`. The plan shows `+/-`. The new group's nodes join first, then EKS drains and deletes the old group, so the floor never drops to zero nodes. Changes EKS makes in place keep the name: the launch template version, labels, `update_config`, `floor_size` and `burst_max`.
+
+Read the names from the `floor_node_group_names` and `burst_node_group_names` outputs, not from a pattern.
+
+Two things to check before an apply that replaces a floor group:
+
+- **Room for both groups.** For a while the old and new groups run at the same time, so the account's EC2 quota needs room for both.
+- **Pods the drain cannot evict.** A PodDisruptionBudget that allows zero disruptions stops the old group's drain (see Lessons, 4). EKS gives up after its drain timeout and fails the delete.
+
+Upgrading from 1.1.0 or 1.0.0 replaces every existing group once, create-first, because the names gain the hash. Plan before you apply, and expect one `+/-` per group.
+
 ## Which workloads should tolerate burst
 
 **Tolerate burst:** stateless workloads that scale to zero and back, such as KEDA ScaledObjects, queue workers, batch Jobs and preview environments. These can be stopped and started again anywhere without loss.
@@ -133,7 +146,7 @@ The module sets four flags. Every other flag, including the scale-down timers an
 
 ```bash
 aws eks update-nodegroup-config --region us-east-1 \
-  --cluster-name my-cluster --nodegroup-name my-cluster-floor-us-east-1a \
+  --cluster-name my-cluster --nodegroup-name my-cluster-floor-us-east-1a-4d3ff5db \
   --scaling-config minSize=1,maxSize=2,desiredSize=2
 terraform apply
 ```
