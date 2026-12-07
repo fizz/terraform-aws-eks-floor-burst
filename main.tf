@@ -30,6 +30,31 @@ locals {
   burst_labels = merge(var.node_labels, var.burst_labels, {
     (local.capacity_label_key) = "burst"
   })
+
+  # A change to any of these replaces a node group. The group name ends in a hash of them, so a
+  # replacement gets a new name and create_before_destroy can bring the new group up before the
+  # old one drains. A fixed name would force destroy-first: EKS rejects two groups with one name.
+  # node_group_name_prefix does not fit: the provider caps the prefix at 37 characters, and
+  # "<cluster>-floor-<zone>-" is longer for many GovCloud clusters.
+  launch_template_id = var.launch_template == null ? "" : var.launch_template.id
+  floor_names = { for zone, cfg in local.floor_zones : zone => "${local.name}-floor-${zone}-${substr(sha1(jsonencode({
+    instance_types     = var.instance_types
+    ami_type           = var.ami_type
+    capacity_type      = "ON_DEMAND"
+    disk_size          = local.disk_size
+    subnet_ids         = sort(cfg.subnet_ids)
+    node_role_arn      = local.node_role_arn
+    launch_template_id = local.launch_template_id
+  })), 0, 8)}" }
+  burst_names = { for zone, cfg in local.burst_zones : zone => "${local.name}-burst-${zone}-${substr(sha1(jsonencode({
+    instance_types     = coalesce(var.burst_instance_types, var.instance_types)
+    ami_type           = var.ami_type
+    capacity_type      = var.burst_capacity_type
+    disk_size          = local.disk_size
+    subnet_ids         = sort(cfg.subnet_ids)
+    node_role_arn      = local.node_role_arn
+    launch_template_id = local.launch_template_id
+  })), 0, 8)}" }
 }
 
 # --- node role ---
@@ -78,7 +103,7 @@ resource "aws_eks_node_group" "floor" {
   for_each = local.floor_zones
 
   cluster_name    = var.cluster_name
-  node_group_name = "${local.name}-floor-${each.key}"
+  node_group_name = local.floor_names[each.key]
   node_role_arn   = local.node_role_arn
   subnet_ids      = each.value.subnet_ids
   instance_types  = var.instance_types
@@ -114,13 +139,21 @@ resource "aws_eks_node_group" "floor" {
   # Desired is ignored on the floor too. A park tool sets it to 0, and an apply during the
   # park must not wake the nodes. The cost: raising floor_size needs desired raised first,
   # because the node group API rejects min > desired. See "Lessons" in the README.
+  # create_before_destroy: a replacement brings the new group up first, then EKS drains the old
+  # one, so the floor never drops to zero nodes.
   lifecycle {
-    ignore_changes = [scaling_config[0].desired_size]
+    create_before_destroy = true
+    ignore_changes        = [scaling_config[0].desired_size]
 
     # Checked here only: zones validation guarantees at least one floor group exists.
     precondition {
       condition     = var.launch_template == null || var.disk_size == null
       error_message = "disk_size cannot be set with launch_template: the node group API rejects it. Set the volume size in the launch template's block device mappings."
+    }
+
+    precondition {
+      condition     = length(local.floor_names[each.key]) <= 63
+      error_message = "Node group name ${local.floor_names[each.key]} is longer than the 63 characters EKS allows. Set a shorter name."
     }
   }
 
@@ -136,7 +169,7 @@ resource "aws_eks_node_group" "burst" {
   for_each = local.burst_zones
 
   cluster_name    = var.cluster_name
-  node_group_name = "${local.name}-burst-${each.key}"
+  node_group_name = local.burst_names[each.key]
   node_role_arn   = local.node_role_arn
   subnet_ids      = each.value.subnet_ids
   instance_types  = coalesce(var.burst_instance_types, var.instance_types)
@@ -176,9 +209,15 @@ resource "aws_eks_node_group" "burst" {
   tags = var.tags
 
   # The autoscaler owns desired. Without this every apply would scale the burst pool back to
-  # 0 under running pods.
+  # 0 under running pods. create_before_destroy, as on the floor.
   lifecycle {
-    ignore_changes = [scaling_config[0].desired_size]
+    create_before_destroy = true
+    ignore_changes        = [scaling_config[0].desired_size]
+
+    precondition {
+      condition     = length(local.burst_names[each.key]) <= 63
+      error_message = "Node group name ${local.burst_names[each.key]} is longer than the 63 characters EKS allows. Set a shorter name."
+    }
   }
 
   depends_on = [
@@ -225,4 +264,8 @@ resource "aws_autoscaling_group_tag" "burst" {
     # The autoscaler reads ASG tags only, so propagation is irrelevant to it, but Terraform diffs it: match whatever re-adds the tag (false keeps v1.0.0 state).
     propagate_at_launch = var.asg_tag_propagate_at_launch
   }
+
+  # Not create_before_destroy. Terraform orders dependencies per resource, not per instance, so
+  # with it a plan that replaces one zone's burst group and removes another's has a cycle. The
+  # cost: an old burst group loses its tags shortly before it is deleted.
 }
