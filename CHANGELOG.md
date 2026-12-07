@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 (unreleased)
+## 1.1.0 (2026-12-06)
 
 Every new input is optional, and its default plans the same as 1.0.0.
 
