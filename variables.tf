@@ -92,12 +92,12 @@ variable "disk_size" {
 }
 
 variable "label_prefix" {
-  description = "Domain-style prefix for the pool label and the burst taint: <prefix>/pool and <prefix>/burst. Use a domain you control, for example ramparts.dev, so the keys cannot collide with anyone else's. Required: there is no neutral default."
+  description = "Domain-style prefix for the pool label and the burst taint: <prefix>/pool and <prefix>/burst. Use a domain you control, for example example.com, so the keys cannot collide with anyone else's. Required: there is no neutral default."
   type        = string
 
   validation {
     condition     = can(regex("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", var.label_prefix))
-    error_message = "label_prefix must be a DNS subdomain you control, for example ramparts.dev."
+    error_message = "label_prefix must be a DNS subdomain you control, for example example.com."
   }
 }
 

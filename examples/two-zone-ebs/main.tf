@@ -89,7 +89,7 @@ module "nodes" {
   cluster_name      = var.cluster_name
   oidc_provider_arn = data.aws_iam_openid_connect_provider.this.arn
   instance_types    = ["m7g.large"]
-  label_prefix      = "ferkakta.dev"
+  label_prefix      = "example.net"
   ami_type          = "AL2023_ARM_64_STANDARD"
 
   cluster_autoscaler_image_tag = "v1.33.0"
