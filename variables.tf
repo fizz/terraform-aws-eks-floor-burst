@@ -21,9 +21,9 @@ variable "name" {
 
 variable "zones" {
   description = <<-EOT
-    One entry per Availability Zone, keyed by zone name. Each zone gets its own floor group and
-    its own burst group, because a group that spans zones cannot be told which zone to grow in,
-    and a Pending pod with an EBS volume can only run in the volume's zone.
+    One entry per Availability Zone, keyed by zone name. Each zone gets its own floor and burst
+    group: the autoscaler scales a node group, not a zone, and EBS volumes are zonal. The AWS
+    cloud provider README for cluster-autoscaler recommends one group per zone for this.
       subnet_ids - private subnets in that zone only.
       floor_size - nodes that are always on. 0 creates no floor group in the zone.
       burst_max  - most burst nodes the autoscaler may start in the zone. 0 creates no burst group.
@@ -92,7 +92,7 @@ variable "disk_size" {
 }
 
 variable "label_prefix" {
-  description = "Domain-style prefix for the pool label and the burst taint: <prefix>/pool and <prefix>/burst. Use a domain you control, for example example.com, so the keys cannot collide with anyone else's. Required: there is no neutral default."
+  description = "Domain-style prefix for the node label <prefix>/capacity (floor or burst) and the burst taint <prefix>/capacity=burst:NoSchedule. Use a domain you control, for example example.com, so the key cannot collide with anyone else's. Required: there is no neutral default."
   type        = string
 
   validation {
@@ -170,7 +170,7 @@ variable "cluster_autoscaler_values" {
 # --- headroom placeholder ---
 
 variable "enable_headroom" {
-  description = "Run low-priority pause pods that reserve room. A real pod preempts one at once, and the evicted placeholder goes Pending and starts a burst node before the next real pod needs it."
+  description = "Run overprovisioning pause pods, as in the cluster-autoscaler FAQ, at priority -1: above --expendable-pods-priority-cutoff (default -10), so a preempted one still causes a scale-up."
   type        = bool
   default     = true
 }

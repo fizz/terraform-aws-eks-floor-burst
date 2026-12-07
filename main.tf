@@ -5,10 +5,12 @@ locals {
   name      = coalesce(var.name, var.cluster_name)
   partition = data.aws_partition.current.partition
 
-  pool_label_key = "${var.label_prefix}/pool"
+  # One key for both: the node label says which kind of capacity a node is, and burst nodes
+  # carry a taint under the same key with the same value.
+  capacity_label_key = "${var.label_prefix}/capacity"
   burst_taint = {
-    key    = "${var.label_prefix}/burst"
-    value  = "true"
+    key    = local.capacity_label_key
+    value  = "burst"
     effect = "NoSchedule"
   }
 
@@ -72,7 +74,7 @@ resource "aws_eks_node_group" "floor" {
   }
 
   labels = merge(var.node_labels, {
-    (local.pool_label_key) = "floor"
+    (local.capacity_label_key) = "floor"
   })
 
   tags = var.tags
@@ -112,7 +114,7 @@ resource "aws_eks_node_group" "burst" {
   }
 
   labels = merge(var.node_labels, {
-    (local.pool_label_key) = "burst"
+    (local.capacity_label_key) = "burst"
   })
 
   taint {
@@ -150,10 +152,10 @@ locals {
   burst_asg_tags = merge([
     for zone in keys(local.burst_zones) : {
       for key, value in {
-        "k8s.io/cluster-autoscaler/enabled"                                      = "true"
-        "k8s.io/cluster-autoscaler/${var.cluster_name}"                          = "owned"
-        "k8s.io/cluster-autoscaler/node-template/label/${local.pool_label_key}"  = "burst"
-        "k8s.io/cluster-autoscaler/node-template/taint/${local.burst_taint.key}" = "${local.burst_taint.value}:${local.burst_taint.effect}"
+        "k8s.io/cluster-autoscaler/enabled"                                         = "true"
+        "k8s.io/cluster-autoscaler/${var.cluster_name}"                             = "owned"
+        "k8s.io/cluster-autoscaler/node-template/label/${local.capacity_label_key}" = "burst"
+        "k8s.io/cluster-autoscaler/node-template/taint/${local.burst_taint.key}"    = "${local.burst_taint.value}:${local.burst_taint.effect}"
       } : "${zone}|${key}" => { zone = zone, key = key, value = value }
     }
   ]...)

@@ -83,8 +83,8 @@ run "taint_and_burst_label_only_on_burst" {
   assert {
     condition = alltrue([for group in aws_eks_node_group.burst :
       length(group.taint) == 1 &&
-      one(group.taint).key == "example.com/burst" &&
-      one(group.taint).value == "true" &&
+      one(group.taint).key == "example.com/capacity" &&
+      one(group.taint).value == "burst" &&
     one(group.taint).effect == "NO_SCHEDULE"])
     error_message = "Burst groups carry exactly the burst taint."
   }
@@ -95,13 +95,13 @@ run "taint_and_burst_label_only_on_burst" {
   }
 
   assert {
-    condition     = alltrue([for group in aws_eks_node_group.burst : group.labels["example.com/pool"] == "burst"])
-    error_message = "Burst nodes are labelled pool=burst."
+    condition     = alltrue([for group in aws_eks_node_group.burst : group.labels["example.com/capacity"] == "burst"])
+    error_message = "Burst nodes are labelled capacity=burst."
   }
 
   assert {
-    condition     = alltrue([for group in aws_eks_node_group.floor : group.labels["example.com/pool"] == "floor"])
-    error_message = "Floor nodes are labelled pool=floor."
+    condition     = alltrue([for group in aws_eks_node_group.floor : group.labels["example.com/capacity"] == "floor"])
+    error_message = "Floor nodes are labelled capacity=floor."
   }
 }
 
@@ -113,12 +113,12 @@ run "label_prefix_is_configurable" {
   }
 
   assert {
-    condition     = one(aws_eks_node_group.burst["us-east-1a"].taint).key == "example.com/burst"
+    condition     = one(aws_eks_node_group.burst["us-east-1a"].taint).key == "example.com/capacity"
     error_message = "The taint key follows label_prefix."
   }
 
   assert {
-    condition     = output.burst_toleration.key == "example.com/burst"
+    condition     = output.burst_toleration.key == "example.com/capacity"
     error_message = "The toleration output follows label_prefix."
   }
 }
@@ -176,7 +176,7 @@ run "burst_asgs_get_discovery_and_template_tags" {
   }
 
   assert {
-    condition     = aws_autoscaling_group_tag.burst["us-east-1a|k8s.io/cluster-autoscaler/node-template/taint/example.com/burst"].tag[0].value == "true:NoSchedule"
+    condition     = aws_autoscaling_group_tag.burst["us-east-1a|k8s.io/cluster-autoscaler/node-template/taint/example.com/capacity"].tag[0].value == "burst:NoSchedule"
     error_message = "The taint template lets the autoscaler scale a tainted group from zero."
   }
 }
@@ -192,20 +192,21 @@ run "placeholder_prefers_not_burst_and_tolerates_burst_only" {
   assert {
     condition = (
       kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].affinity[0].node_affinity[0].preferred_during_scheduling_ignored_during_execution[0].weight == 100 &&
-      kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].affinity[0].node_affinity[0].preferred_during_scheduling_ignored_during_execution[0].preference[0].match_expressions[0].key == "example.com/pool" &&
+      kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].affinity[0].node_affinity[0].preferred_during_scheduling_ignored_during_execution[0].preference[0].match_expressions[0].key == "example.com/capacity" &&
       kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].affinity[0].node_affinity[0].preferred_during_scheduling_ignored_during_execution[0].preference[0].match_expressions[0].operator == "NotIn" &&
       kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].affinity[0].node_affinity[0].preferred_during_scheduling_ignored_during_execution[0].preference[0].match_expressions[0].values == toset(["burst"])
     )
-    error_message = "The placeholder prefers pool NotIn [burst] at weight 100."
+    error_message = "The placeholder prefers capacity NotIn [burst] at weight 100."
   }
 
   assert {
     condition = (
       length(kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].toleration) == 1 &&
-      kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].toleration[0].key == "example.com/burst" &&
-      kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].toleration[0].operator == "Equal"
+      kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].toleration[0].key == "example.com/capacity" &&
+      kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].toleration[0].operator == "Equal" &&
+      kubernetes_deployment_v1.headroom[0].spec[0].template[0].spec[0].toleration[0].value == "burst"
     )
-    error_message = "The placeholder tolerates the burst taint and nothing else: no keyless toleration, no unschedulable."
+    error_message = "The placeholder tolerates exactly one taint, the burst taint."
   }
 
   assert {
@@ -237,13 +238,10 @@ run "autoscaler_args_and_values" {
 
   assert {
     condition = yamldecode(helm_release.cluster_autoscaler[0].values[0]).extraArgs == {
-      "scale-down-unneeded-time"      = "20m"
-      "scale-down-delay-after-add"    = "15m"
       "skip-nodes-with-local-storage" = "false"
       "skip-nodes-with-system-pods"   = "false"
       "balance-similar-node-groups"   = "true"
       "expander"                      = "least-waste"
-      "max-node-provision-time"       = "5m"
     }
     error_message = "The autoscaler gets the module's flags."
   }
@@ -253,7 +251,7 @@ run "autoscaler_args_and_values" {
       yamldecode(helm_release.cluster_autoscaler[0].values[0]).autoDiscovery.clusterName == "demo" &&
       yamldecode(helm_release.cluster_autoscaler[0].values[0]).awsRegion == "us-east-1" &&
       yamldecode(helm_release.cluster_autoscaler[0].values[0]).image.tag == "v1.33.0" &&
-      yamldecode(helm_release.cluster_autoscaler[0].values[0]).nodeSelector["example.com/pool"] == "floor"
+      yamldecode(helm_release.cluster_autoscaler[0].values[0]).nodeSelector["example.com/capacity"] == "floor"
     )
     error_message = "Auto-discovery, Region, image tag and the floor nodeSelector are set."
   }

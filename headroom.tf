@@ -1,8 +1,7 @@
-# Headroom: pause pods that hold a resource request and nothing else.
-#
-# A real pod that cannot fit preempts a placeholder at once and starts in seconds. The evicted
-# placeholder goes Pending, and that Pending pod is what makes the autoscaler start a burst
-# node, before the next real pod needs the room.
+# Headroom is the overprovisioning pattern from the cluster-autoscaler FAQ ("How can I
+# configure overprovisioning with Cluster Autoscaler?"). Low-priority pause pods hold spare
+# capacity. A pod that needs the room preempts one, the pause pod becomes unschedulable, and
+# the autoscaler adds a node for it.
 
 resource "kubernetes_priority_class_v1" "headroom" {
   count = var.enable_headroom ? 1 : 0
@@ -11,15 +10,15 @@ resource "kubernetes_priority_class_v1" "headroom" {
     name = var.headroom_priority_class_name
   }
 
-  # -1, not lower. The autoscaler ignores Pending pods below its expendable cutoff (-10 by
-  # default) when it decides to scale up. At -1 a Pending placeholder still starts a node,
-  # and every pod at the default priority 0 still preempts it.
+  # Pods below --expendable-pods-priority-cutoff (default -10) do not cause a scale-up. -1 is
+  # above that cutoff and below the default priority 0, so ordinary pods preempt it. The
+  # FAQ's example uses -10, the lowest value that still counts.
   value = -1
 
-  # The placeholder never evicts anything to make room for itself.
+  # A placeholder waits for room and does not evict other pods to get it.
   preemption_policy = "Never"
   global_default    = false
-  description       = "Headroom placeholders. Preempted by any pod at priority 0 or above."
+  description       = "Spare-capacity placeholders for floor-burst. Any pod at priority 0 or above preempts them."
 }
 
 resource "kubernetes_deployment_v1" "headroom" {
@@ -54,28 +53,9 @@ resource "kubernetes_deployment_v1" "headroom" {
       }
 
       spec {
-        priority_class_name              = kubernetes_priority_class_v1.headroom[0].metadata[0].name
-        termination_grace_period_seconds = 0
-        automount_service_account_token  = false
+        priority_class_name = kubernetes_priority_class_v1.headroom[0].metadata[0].name
 
-        container {
-          name  = "pause"
-          image = var.headroom_image
-
-          resources {
-            requests = {
-              cpu    = var.headroom_cpu
-              memory = var.headroom_memory
-            }
-            limits = {
-              memory = var.headroom_memory
-            }
-          }
-        }
-
-        # The burst taint only. Never a toleration with no key, which tolerates every taint,
-        # and never node.kubernetes.io/unschedulable, which would let a placeholder land on a
-        # node being drained.
+        # Tolerates one taint: the burst taint, matched on key, value and effect.
         toleration {
           key      = local.burst_taint.key
           operator = "Equal"
@@ -83,18 +63,14 @@ resource "kubernetes_deployment_v1" "headroom" {
           effect   = local.burst_taint.effect
         }
 
-        # Preferred, not required: prefer anything but burst. Without this, an empty burst
-        # node scores highest under the scheduler's spreading, the placeholder lands there,
-        # and its request keeps that node above the scale-down threshold for good. With it,
-        # the placeholder sits on the floor while there is room and moves to burst only when
-        # the floor is full, which is the room it exists to reserve.
+        # Prefers nodes whose capacity label is not burst.
         affinity {
           node_affinity {
             preferred_during_scheduling_ignored_during_execution {
               weight = 100
               preference {
                 match_expressions {
-                  key      = local.pool_label_key
+                  key      = local.capacity_label_key
                   operator = "NotIn"
                   values   = ["burst"]
                 }
@@ -102,9 +78,27 @@ resource "kubernetes_deployment_v1" "headroom" {
             }
           }
         }
+
+        container {
+          name  = "reserve"
+          image = var.headroom_image
+
+          resources {
+            requests = {
+              cpu    = var.headroom_cpu
+              memory = var.headroom_memory
+            }
+          }
+        }
+
+        # Exits at once when preempted, so the preempting pod gets the room without delay.
+        termination_grace_period_seconds = 0
+
+        # pause makes no API calls and needs no token.
+        automount_service_account_token = false
       }
     }
   }
 
-  # No PodDisruptionBudget on purpose. The placeholder exists to be evicted.
+  # No PodDisruptionBudget: preemption is how the placeholder gives its room back.
 }

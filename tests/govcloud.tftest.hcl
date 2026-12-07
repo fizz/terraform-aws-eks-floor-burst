@@ -28,7 +28,7 @@ mock_provider "kubernetes" {}
 variables {
   cluster_name      = "demo"
   oidc_provider_arn = "arn:aws-us-gov:iam::111122223333:oidc-provider/oidc.eks.us-gov-east-1.amazonaws.com/id/EXAMPLE"
-  instance_types    = ["t4g.large"]
+  instance_types    = ["m7g.large"]
   ami_type          = "AL2023_ARM_64_STANDARD"
   label_prefix      = "example.org"
 

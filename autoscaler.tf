@@ -2,46 +2,27 @@ locals {
   # arn:<partition>:iam::<account>:oidc-provider/<issuer host and path>
   oidc_issuer = element(split(":oidc-provider/", var.oidc_provider_arn), 1)
 
-  # Every flag here differs from the autoscaler's default for a reason tied to scale-to-zero.
-  # cluster_autoscaler_extra_args overrides any of them by key.
+  # Flags the module sets. Anything not listed runs at the upstream default; timing flags such
+  # as scale-down-unneeded-time, scale-down-delay-after-add and max-node-provision-time are
+  # left alone. Only burst groups carry the discovery tags, so the scale-down flags below
+  # never touch a floor node. cluster_autoscaler_extra_args overrides or adds any key.
   cluster_autoscaler_default_args = {
-    # How long a node must sit unneeded before it is removed (default 10m). It has to outlast
-    # the workload's own wind-down: KEDA waits its cooldownPeriod (300s by default) before it
-    # scales to zero, and the HPA under it waits its 300s stabilization window before it
-    # removes replicas. A shorter time removes the node while the pods on it are still
-    # deciding, and a workload that wakes again soon after idling pays for a new node.
-    "scale-down-unneeded-time" = "20m"
-
-    # How long after a scale-up before scale-down is considered at all (default 10m). A new
-    # burst node is empty until its pods pull images and start; this keeps the autoscaler from
-    # reading that gap as "unneeded".
-    "scale-down-delay-after-add" = "15m"
-
-    # The default (true) never removes a node that runs a pod with an emptyDir or hostPath
-    # volume. Nearly every pod mounts an emptyDir, so with the default a burst node, once
-    # started, would never go back to zero. Mark pods whose local data matters with
-    # cluster-autoscaler.kubernetes.io/safe-to-evict: "false" instead.
+    # Upstream FAQ, "What types of pods can prevent CA from removing a node?": a pod with a
+    # hostPath or non-memory emptyDir volume blocks removal unless annotated. Burst nodes
+    # run stateless pods, so their local volumes are scratch and may go with the node.
     "skip-nodes-with-local-storage" = "false"
 
-    # The default (true) never removes a node that runs a non-DaemonSet pod from kube-system.
-    # The headroom placeholder lives in kube-system, and so do add-ons that tolerate taints
-    # broadly. With the default, any of them landing on a burst node pins it forever.
+    # Same FAQ section: a kube-system pod without a PodDisruptionBudget blocks removal. The
+    # headroom placeholder is such a pod, and it may land on a burst node.
     "skip-nodes-with-system-pods" = "false"
 
-    # Burst groups are one per zone and otherwise identical. Balancing grows them evenly, so a
-    # burst of pods spreads across zones instead of piling into whichever group sorts first.
+    # The AWS cloud provider README pairs one Auto Scaling group per zone with this flag, so
+    # scale-ups are spread over the per-zone burst groups.
     "balance-similar-node-groups" = "true"
 
-    # Pick the group that leaves the least idle CPU and memory after the scale-up (default
-    # random). With one instance type per pool this mostly breaks ties sensibly; with mixed
-    # burst_instance_types it stops a small pod starting the largest node.
+    # least-waste is the default from 1.33 and random before it. Set so every minor
+    # version picks the group that leaves the least idle capacity.
     "expander" = "least-waste"
-
-    # How long to wait for a requested node to register before giving up on that group
-    # (default 15m). When a zone is out of the instance type, or a node fails to join, 15
-    # minutes of Pending is a long outage for a pod that scaled from zero. 5m moves on to
-    # another zone's group sooner.
-    "max-node-provision-time" = "5m"
   }
 
   cluster_autoscaler_args = merge(local.cluster_autoscaler_default_args, var.cluster_autoscaler_extra_args)
@@ -150,7 +131,7 @@ resource "helm_release" "cluster_autoscaler" {
 
     # On the floor, so the autoscaler is never on a node it might remove.
     nodeSelector = {
-      (local.pool_label_key) = "floor"
+      (local.capacity_label_key) = "floor"
     }
 
     extraArgs = local.cluster_autoscaler_args

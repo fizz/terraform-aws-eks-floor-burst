@@ -81,7 +81,7 @@ module "nodes" {
 
   cluster_name      = var.cluster_name
   oidc_provider_arn = data.aws_iam_openid_connect_provider.this.arn
-  instance_types    = ["t4g.large"]
+  instance_types    = ["m7g.large"]
   label_prefix      = "example.com"
   ami_type          = "AL2023_ARM_64_STANDARD"
 

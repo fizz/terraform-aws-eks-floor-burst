@@ -43,9 +43,9 @@ output "headroom_priority_class_name" {
   value       = var.enable_headroom ? kubernetes_priority_class_v1.headroom[0].metadata[0].name : null
 }
 
-output "pool_label_key" {
-  description = "Node label key whose value is floor or burst."
-  value       = local.pool_label_key
+output "capacity_label_key" {
+  description = "Node label key, <prefix>/capacity, whose value is floor or burst. The burst taint uses the same key."
+  value       = local.capacity_label_key
 }
 
 output "burst_toleration" {
@@ -66,7 +66,7 @@ output "prefer_floor_affinity" {
         weight = 100
         preference = {
           matchExpressions = [{
-            key      = local.pool_label_key
+            key      = local.capacity_label_key
             operator = "NotIn"
             values   = ["burst"]
           }]
