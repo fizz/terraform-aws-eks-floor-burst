@@ -2,7 +2,7 @@
 
 EKS nodes that go to zero when the pods on them do.
 
-KEDA can scale a Deployment to zero replicas, but the nodes under it keep running and keep billing, because a managed node group does not shrink on its own and a cluster-autoscaler with default settings will not remove a node whose pods use a disk-backed `emptyDir`. This module splits the cluster's compute in two. A small **floor** is always on and runs everything that must not move. A tainted **burst** pool starts at zero, grows when a pod that tolerates it is Pending, and goes back to zero once those pods are gone.
+A workload scaled to zero replicas still pays for the nodes it ran on: a managed node group keeps its instances, and a cluster-autoscaler at default settings keeps any node whose pods use a disk-backed `emptyDir`. This module gives each zone two node groups. The **floor** group is untainted and fixed in size, for pods that must not move. The **burst** group is tainted, and the Cluster Autoscaler sizes it: when pods that carry the burst toleration fail to schedule for lack of resources and wait Pending, the autoscaler adds burst nodes for them, and it removes those nodes after they become unneeded. With no such pods, the burst group holds no nodes.
 
 ```
                        one zone (repeated for each zone in `zones`)

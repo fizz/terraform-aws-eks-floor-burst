@@ -89,7 +89,7 @@ resource "aws_eks_node_group" "floor" {
   depends_on = [aws_iam_role_policy_attachment.node]
 }
 
-# --- burst: tainted, starts at 0, the autoscaler owns desired ---
+# --- burst: idle nodes still bill, so this group is tainted and the autoscaler sets its size, adding nodes for unschedulable Pending pods ---
 
 resource "aws_eks_node_group" "burst" {
   for_each = local.burst_zones

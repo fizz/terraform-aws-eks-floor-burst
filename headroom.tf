@@ -18,7 +18,7 @@ resource "kubernetes_priority_class_v1" "headroom" {
   # A placeholder waits for room and does not evict other pods to get it.
   preemption_policy = "Never"
   global_default    = false
-  description       = "Spare-capacity placeholders for floor-burst. Any pod at priority 0 or above preempts them."
+  description       = "Overprovisioning pause pods (cluster-autoscaler FAQ). Priority -1, never preempts."
 }
 
 resource "kubernetes_deployment_v1" "headroom" {

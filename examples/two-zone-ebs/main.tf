@@ -1,8 +1,9 @@
 # Two zones, for a cluster whose stateful pods keep their data on EBS.
 #
-# An EBS volume lives in one zone, and its pod can run only on a node in that zone. That is
-# why the module makes one burst group per zone: the autoscaler can grow the group in the
-# volume's zone, where one group spanning both zones would grow in whichever zone it picked.
+# One group per zone follows the cluster-autoscaler AWS cloud provider README, "Common Notes
+# and Gotchas": a pod with an EBS-backed Persistent Volume must run in the volume's AZ, so use
+# "a single AZ ASG for this use case, or an ASG-per-AZ while enabling
+# --balance-similar-node-groups".
 #
 # The StorageClass below binds volumes late (WaitForFirstConsumer), so a new volume is made in
 # the zone where its pod was scheduled rather than in a zone chosen before scheduling.

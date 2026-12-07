@@ -22,8 +22,8 @@ variable "name" {
 variable "zones" {
   description = <<-EOT
     One entry per Availability Zone, keyed by zone name. Each zone gets its own floor and burst
-    group: the autoscaler scales a node group, not a zone, and EBS volumes are zonal. The AWS
-    cloud provider README for cluster-autoscaler recommends one group per zone for this.
+    group, per the cluster-autoscaler AWS README ("Common Notes and Gotchas"): pods with EBS
+    volumes need "a single AZ ASG ... or an ASG-per-AZ" with --balance-similar-node-groups.
       subnet_ids - private subnets in that zone only.
       floor_size - nodes that are always on. 0 creates no floor group in the zone.
       burst_max  - most burst nodes the autoscaler may start in the zone. 0 creates no burst group.
@@ -196,7 +196,7 @@ variable "headroom_memory" {
 variable "headroom_image" {
   description = "Image the placeholder runs. It does nothing; it only holds a resource request."
   type        = string
-  default     = "registry.k8s.io/pause:3.10"
+  default     = "registry.k8s.io/pause:3.9"
 }
 
 variable "headroom_namespace" {
