@@ -155,4 +155,11 @@ resource "helm_release" "cluster_autoscaler" {
     aws_autoscaling_group_tag.burst,
     aws_iam_role_policy.cluster_autoscaler,
   ]
+
+  lifecycle {
+    precondition {
+      condition     = var.cluster_autoscaler_image_tag != null
+      error_message = "enable_cluster_autoscaler needs cluster_autoscaler_image_tag, matched to the cluster's Kubernetes minor version."
+    }
+  }
 }

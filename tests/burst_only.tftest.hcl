@@ -46,10 +46,9 @@ variables {
   label_prefix   = "example.com"
   node_role_arn  = "arn:aws:iam::111122223333:role/nodes"
 
-  burst_capacity_type          = "SPOT"
-  cluster_autoscaler_image_tag = "v1.35.0"
-  enable_cluster_autoscaler    = false
-  enable_headroom              = false
+  burst_capacity_type       = "SPOT"
+  enable_cluster_autoscaler = false
+  enable_headroom           = false
 
   burst_labels = { pipelinejobloadtype = "small" }
   burst_taint  = { key = "ispipelinejob", value = "true" }
@@ -120,8 +119,9 @@ run "autoscaler_without_floor_is_rejected" {
   command = plan
 
   variables {
-    enable_cluster_autoscaler = true
-    oidc_provider_arn         = "arn:aws:iam::111122223333:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE"
+    enable_cluster_autoscaler    = true
+    cluster_autoscaler_image_tag = "v1.35.0"
+    oidc_provider_arn            = "arn:aws:iam::111122223333:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE"
   }
 
   expect_failures = [aws_iam_role.cluster_autoscaler]
@@ -131,13 +131,28 @@ run "autoscaler_without_oidc_is_rejected" {
   command = plan
 
   variables {
-    enable_cluster_autoscaler = true
+    enable_cluster_autoscaler    = true
+    cluster_autoscaler_image_tag = "v1.35.0"
     zones = {
       "us-east-1a" = { subnet_ids = ["subnet-a"], floor_size = 1, burst_max = 2 }
     }
   }
 
   expect_failures = [aws_iam_role.cluster_autoscaler]
+}
+
+run "autoscaler_without_image_tag_is_rejected" {
+  command = plan
+
+  variables {
+    enable_cluster_autoscaler = true
+    oidc_provider_arn         = "arn:aws:iam::111122223333:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE"
+    zones = {
+      "us-east-1a" = { subnet_ids = ["subnet-a"], floor_size = 1, burst_max = 2 }
+    }
+  }
+
+  expect_failures = [helm_release.cluster_autoscaler]
 }
 
 run "headroom_without_floor_is_rejected" {

@@ -159,7 +159,7 @@ Lowering works the other way round. Desired above the new maximum is refused as 
 
 ## Inputs
 
-The required ones are `cluster_name`, `oidc_provider_arn` (only with the autoscaler on), `zones`, `instance_types`, `cluster_autoscaler_image_tag` and `label_prefix`. `label_prefix` is the domain part of the `<prefix>/capacity` key, which is both the node label (`floor` or `burst`) and the burst taint key (`<prefix>/capacity=burst:NoSchedule`). Use a domain you control, such as `example.com`, so the key cannot collide with another author's. The ones worth reviewing on day one are `ami_type` (must match the instance architecture) and the `headroom_*` sizes. `variables.tf` has the full descriptions.
+The required ones are `cluster_name`, `oidc_provider_arn` (only with the autoscaler on), `zones`, `instance_types`, `cluster_autoscaler_image_tag` (only with the autoscaler on) and `label_prefix`. `label_prefix` is the domain part of the `<prefix>/capacity` key, which is both the node label (`floor` or `burst`) and the burst taint key (`<prefix>/capacity=burst:NoSchedule`). Use a domain you control, such as `example.com`, so the key cannot collide with another author's. The ones worth reviewing on day one are `ami_type` (must match the instance architecture) and the `headroom_*` sizes. `variables.tf` has the full descriptions.
 
 | Input | Type | Default | What it does |
 |---|---|---|---|
@@ -169,7 +169,7 @@ The required ones are `cluster_name`, `oidc_provider_arn` (only with the autosca
 | `zones` | `map(object)` | required | Per zone: `subnet_ids`, `floor_size` (default 1), `burst_max` (default 2). |
 | `instance_types` | `list(string)` | required | Floor instance types. |
 | `label_prefix` | `string` | required | Domain prefix of the `<prefix>/capacity` label and taint. |
-| `cluster_autoscaler_image_tag` | `string` | required | Autoscaler image tag, matched to the cluster's minor version. |
+| `cluster_autoscaler_image_tag` | `string` | `null` | Autoscaler image tag, matched to the cluster's minor version. Required with `enable_cluster_autoscaler = true`. |
 | `name` | `string` | `null` | Prefix for group and role names. Defaults to `cluster_name`. |
 | `burst_instance_types` | `list(string)` | `null` | Burst instance types. Defaults to `instance_types`. |
 | `ami_type` | `string` | `"AL2023_x86_64_STANDARD"` | EKS AMI type for every group. |

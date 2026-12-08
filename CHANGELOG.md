@@ -1,6 +1,10 @@
 # Changelog
 
-## 1.3.0 (unreleased)
+## 1.3.1 (unreleased)
+
+`cluster_autoscaler_image_tag` defaults to `null`. It is required only with `enable_cluster_autoscaler = true`, and a precondition on the autoscaler's Helm release says so. A burst-only module beside an existing autoscaler no longer sets a tag it never uses.
+
+## 1.3.0 (2026-12-08)
 
 Burst-only groups, for clusters whose workloads already tolerate a taint of their own and already run an autoscaler. Every new input is optional, and its default plans the same as 1.2.0, except for one new ASG tag per entry in `node_labels` and `burst_labels`.
 
