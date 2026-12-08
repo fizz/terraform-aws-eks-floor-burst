@@ -4,11 +4,12 @@ variable "cluster_name" {
 }
 
 variable "oidc_provider_arn" {
-  description = "ARN of the cluster's IAM OIDC provider. The cluster-autoscaler role trusts it for IRSA."
+  description = "ARN of the cluster's IAM OIDC provider. The cluster-autoscaler role trusts it for IRSA. Required when enable_cluster_autoscaler is true; null otherwise."
   type        = string
+  default     = null
 
   validation {
-    condition     = can(regex("^arn:[^:]+:iam::[0-9]{12}:oidc-provider/.+$", var.oidc_provider_arn))
+    condition     = var.oidc_provider_arn == null || can(regex("^arn:[^:]+:iam::[0-9]{12}:oidc-provider/.+$", var.oidc_provider_arn))
     error_message = "oidc_provider_arn must be an IAM OIDC provider ARN, arn:<partition>:iam::<account>:oidc-provider/<issuer>."
   }
 }
@@ -49,11 +50,26 @@ variable "zones" {
     error_message = "floor_size and burst_max cannot be negative."
   }
 
-  # The autoscaler and the headroom placeholder are pinned to floor nodes. With no floor
-  # there is nothing to run the autoscaler on, and nothing to start the first burst node.
+  # The floor requirement lives on the autoscaler and the placeholder, which are what need a
+  # floor node. A module with both off may be burst only, beside an autoscaler that already runs.
   validation {
-    condition     = sum([for zone in values(var.zones) : zone.floor_size]) >= 1
-    error_message = "At least one zone needs floor_size >= 1."
+    condition     = sum([for zone in values(var.zones) : zone.floor_size + zone.burst_max]) >= 1
+    error_message = "zones creates no node group: give at least one zone a floor_size or burst_max above 0."
+  }
+}
+
+variable "burst_taint" {
+  description = "Taint on burst nodes. Null means <label_prefix>/capacity=burst:NoSchedule. Set it when the workloads that should burst already tolerate a taint of their own, so they need no new toleration. effect is the Kubernetes spelling: NoSchedule, PreferNoSchedule or NoExecute."
+  type = object({
+    key    = string
+    value  = string
+    effect = optional(string, "NoSchedule")
+  })
+  default = null
+
+  validation {
+    condition     = var.burst_taint == null || contains(["NoSchedule", "PreferNoSchedule", "NoExecute"], var.burst_taint.effect)
+    error_message = "burst_taint.effect must be NoSchedule, PreferNoSchedule or NoExecute."
   }
 }
 

@@ -1,6 +1,6 @@
 locals {
   # arn:<partition>:iam::<account>:oidc-provider/<issuer host and path>
-  oidc_issuer = element(split(":oidc-provider/", var.oidc_provider_arn), 1)
+  oidc_issuer = var.oidc_provider_arn == null ? "" : element(split(":oidc-provider/", var.oidc_provider_arn), 1)
 
   # Flags the module sets. Anything not listed runs at the upstream default; timing flags such
   # as scale-down-unneeded-time, scale-down-delay-after-add and max-node-provision-time are
@@ -33,6 +33,19 @@ resource "aws_iam_role" "cluster_autoscaler" {
 
   name = "${local.name}-cluster-autoscaler"
   tags = var.tags
+
+  lifecycle {
+    precondition {
+      condition     = var.oidc_provider_arn != null
+      error_message = "enable_cluster_autoscaler needs oidc_provider_arn: the autoscaler's IRSA role trusts it."
+    }
+
+    # The release pins the autoscaler to floor nodes, so it never runs on a node it may remove.
+    precondition {
+      condition     = local.floor_node_count >= 1
+      error_message = "enable_cluster_autoscaler needs at least one zone with floor_size >= 1: the autoscaler runs on the floor. For burst-only groups beside an autoscaler that already runs, set enable_cluster_autoscaler = false."
+    }
+  }
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
