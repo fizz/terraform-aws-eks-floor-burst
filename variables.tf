@@ -233,11 +233,12 @@ variable "enable_cluster_autoscaler" {
 }
 
 variable "cluster_autoscaler_image_tag" {
-  description = "cluster-autoscaler image tag. Pin it to the cluster's Kubernetes minor version: v1.33.x for a 1.33 cluster. Required because the chart's default tag follows the newest Kubernetes release, not yours, and the autoscaler supports only its own minor."
+  description = "cluster-autoscaler image tag. Pin it to the cluster's Kubernetes minor version: v1.33.x for a 1.33 cluster. Required with enable_cluster_autoscaler = true, because the chart's default tag follows the newest Kubernetes release, not yours, and the autoscaler supports only its own minor. Unused, and may stay null, when the module does not install the autoscaler."
   type        = string
+  default     = null
 
   validation {
-    condition     = can(regex("^v[0-9]+\\.[0-9]+\\.[0-9]+$", var.cluster_autoscaler_image_tag))
+    condition     = var.cluster_autoscaler_image_tag == null || can(regex("^v[0-9]+\\.[0-9]+\\.[0-9]+$", var.cluster_autoscaler_image_tag))
     error_message = "cluster_autoscaler_image_tag looks like v1.33.0."
   }
 }
