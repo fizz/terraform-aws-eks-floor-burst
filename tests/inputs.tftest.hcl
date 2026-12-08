@@ -168,7 +168,8 @@ run "launch_template_with_disk_size_is_rejected" {
     disk_size       = 50
   }
 
-  expect_failures = [aws_eks_node_group.floor]
+  # Both kinds: since 1.3.0 a burst-only module has no floor group to carry the check.
+  expect_failures = [aws_eks_node_group.floor, aws_eks_node_group.burst]
 }
 
 run "launch_template_latest_is_rejected" {

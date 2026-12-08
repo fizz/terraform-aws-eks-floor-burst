@@ -161,6 +161,8 @@ run "zero_sizes_create_no_group" {
   }
 }
 
+# With the autoscaler and the placeholder on (the defaults), a floor is still required. Since
+# 1.3.0 the check sits on those two resources; burst_only.tftest.hcl covers the burst-only case.
 run "no_floor_anywhere_is_rejected" {
   command = plan
 
@@ -170,7 +172,7 @@ run "no_floor_anywhere_is_rejected" {
     }
   }
 
-  expect_failures = [var.zones]
+  expect_failures = [aws_iam_role.cluster_autoscaler, kubernetes_deployment_v1.headroom]
 }
 
 run "burst_asgs_get_discovery_and_template_tags" {

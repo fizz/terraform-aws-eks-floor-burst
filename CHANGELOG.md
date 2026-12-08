@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0 (unreleased)
+
+Burst-only groups, for clusters whose workloads already tolerate a taint of their own and already run an autoscaler. Every new input is optional, and its default plans the same as 1.2.0, except for one new ASG tag per entry in `node_labels` and `burst_labels`.
+
+- `burst_taint` (`{ key, value, effect }`) replaces the burst taint. Null keeps `<prefix>/capacity=burst:NoSchedule`. The `<prefix>/capacity` label stays either way. `effect` takes the Kubernetes spelling, and the module converts it for the node group API.
+- A module with `enable_cluster_autoscaler = false` and `enable_headroom = false` may set `floor_size = 0` in every zone. The floor requirement moved from the `zones` validation to preconditions on the autoscaler's IAM role and the placeholder, which are what need a floor. `zones` now rejects only a configuration that creates no group.
+- `oidc_provider_arn` defaults to `null`. It is required only with `enable_cluster_autoscaler = true`, and a precondition says so.
+- Every burst label gets a `k8s.io/cluster-autoscaler/node-template/label/<key>` tag, so a pod that selects a burst label matches the group while it is at 0, even when the autoscaler's role cannot call `eks:DescribeNodegroup`.
+- The `disk_size` with `launch_template` precondition is on the burst groups too, because a burst-only module has no floor group.
+
 ## 1.2.0 (2026-12-07)
 
 A node group replacement now creates the new group before it deletes the old one, so a floor group no longer drops to zero nodes when its instance type changes.

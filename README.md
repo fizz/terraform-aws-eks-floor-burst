@@ -75,7 +75,9 @@ The toleration allows the pod onto a burst node. The affinity makes it fill the 
 
 The autoscaler scales a node group, not a zone. EBS volumes are zonal, so a pod bound to a volume needs a node in that volume's zone. The cluster-autoscaler [AWS cloud provider README](https://github.com/kubernetes/autoscaler/blob/master/cluster-autoscaler/cloudprovider/aws/README.md) (Common Notes and Gotchas) recommends a single-zone Auto Scaling group per zone, with `--balance-similar-node-groups`, for this case. The module follows it: each zone gets its own floor group and burst group.
 
-A zone with `floor_size = 0` gets no floor group, and one with `burst_max = 0` gets no burst group. EKS rejects a group with a maximum of 0. At least one zone needs a floor node, because the autoscaler and the placeholder run there.
+A zone with `floor_size = 0` gets no floor group, and one with `burst_max = 0` gets no burst group. EKS rejects a group with a maximum of 0. With the autoscaler or the placeholder on, at least one zone needs a floor node, because they run there.
+
+**Burst only.** A cluster that already runs an autoscaler, and whose workloads already tolerate a taint of their own, can use the module for burst groups alone: set `enable_cluster_autoscaler = false`, `enable_headroom = false`, `floor_size = 0` in every zone, and `burst_taint` to the taint the workloads tolerate. `oidc_provider_arn` is then not needed. One module call per pool, each with its own `name`, gives one burst group per zone per pool.
 
 ## Replacing a group
 
@@ -157,12 +159,13 @@ Lowering works the other way round. Desired above the new maximum is refused as 
 
 ## Inputs
 
-The required ones are `cluster_name`, `oidc_provider_arn`, `zones`, `instance_types`, `cluster_autoscaler_image_tag` and `label_prefix`. `label_prefix` is the domain part of the `<prefix>/capacity` key, which is both the node label (`floor` or `burst`) and the burst taint key (`<prefix>/capacity=burst:NoSchedule`). Use a domain you control, such as `example.com`, so the key cannot collide with another author's. The ones worth reviewing on day one are `ami_type` (must match the instance architecture) and the `headroom_*` sizes. `variables.tf` has the full descriptions.
+The required ones are `cluster_name`, `oidc_provider_arn` (only with the autoscaler on), `zones`, `instance_types`, `cluster_autoscaler_image_tag` and `label_prefix`. `label_prefix` is the domain part of the `<prefix>/capacity` key, which is both the node label (`floor` or `burst`) and the burst taint key (`<prefix>/capacity=burst:NoSchedule`). Use a domain you control, such as `example.com`, so the key cannot collide with another author's. The ones worth reviewing on day one are `ami_type` (must match the instance architecture) and the `headroom_*` sizes. `variables.tf` has the full descriptions.
 
 | Input | Type | Default | What it does |
 |---|---|---|---|
 | `cluster_name` | `string` | required | The existing EKS cluster the groups join. |
-| `oidc_provider_arn` | `string` | required | The cluster's IAM OIDC provider, trusted by the autoscaler's IRSA role. |
+| `oidc_provider_arn` | `string` | `null` | The cluster's IAM OIDC provider, trusted by the autoscaler's IRSA role. Required with `enable_cluster_autoscaler = true`. |
+| `burst_taint` | `object({ key, value, effect })` | `null` | Taint on burst nodes. Null means `<prefix>/capacity=burst:NoSchedule`. `effect` defaults to `NoSchedule`. |
 | `zones` | `map(object)` | required | Per zone: `subnet_ids`, `floor_size` (default 1), `burst_max` (default 2). |
 | `instance_types` | `list(string)` | required | Floor instance types. |
 | `label_prefix` | `string` | required | Domain prefix of the `<prefix>/capacity` label and taint. |

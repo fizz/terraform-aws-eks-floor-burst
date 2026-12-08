@@ -5,14 +5,24 @@ locals {
   name      = coalesce(var.name, var.cluster_name)
   partition = data.aws_partition.current.partition
 
-  # One key for both: the node label says which kind of capacity a node is, and burst nodes
-  # carry a taint under the same key with the same value.
+  # By default one key does both jobs: the node label says which kind of capacity a node is,
+  # and burst nodes carry a taint under the same key with the same value. burst_taint replaces
+  # the taint only; the capacity label stays.
   capacity_label_key = "${var.label_prefix}/capacity"
-  burst_taint = {
+  burst_taint = var.burst_taint != null ? var.burst_taint : {
     key    = local.capacity_label_key
     value  = "burst"
     effect = "NoSchedule"
   }
+  # The node group API spells taint effects in upper snake case.
+  node_group_taint_effect = {
+    NoSchedule       = "NO_SCHEDULE"
+    PreferNoSchedule = "PREFER_NO_SCHEDULE"
+    NoExecute        = "NO_EXECUTE"
+  }[local.burst_taint.effect]
+
+  # The autoscaler and the placeholder are pinned to floor nodes.
+  floor_node_count = sum([for zone in values(var.zones) : zone.floor_size])
 
   floor_zones = { for zone, cfg in var.zones : zone => cfg if cfg.floor_size > 0 }
   burst_zones = { for zone, cfg in var.zones : zone => cfg if cfg.burst_max > 0 }
@@ -145,7 +155,7 @@ resource "aws_eks_node_group" "floor" {
     create_before_destroy = true
     ignore_changes        = [scaling_config[0].desired_size]
 
-    # Checked here only: zones validation guarantees at least one floor group exists.
+    # Checked on the burst groups too: a burst-only module has no floor group.
     precondition {
       condition     = var.launch_template == null || var.disk_size == null
       error_message = "disk_size cannot be set with launch_template: the node group API rejects it. Set the volume size in the launch template's block device mappings."
@@ -203,7 +213,7 @@ resource "aws_eks_node_group" "burst" {
   taint {
     key    = local.burst_taint.key
     value  = local.burst_taint.value
-    effect = "NO_SCHEDULE"
+    effect = local.node_group_taint_effect
   }
 
   tags = var.tags
@@ -213,6 +223,11 @@ resource "aws_eks_node_group" "burst" {
   lifecycle {
     create_before_destroy = true
     ignore_changes        = [scaling_config[0].desired_size]
+
+    precondition {
+      condition     = var.launch_template == null || var.disk_size == null
+      error_message = "disk_size cannot be set with launch_template: the node group API rejects it. Set the volume size in the launch template's block device mappings."
+    }
 
     precondition {
       condition     = length(local.burst_names[each.key]) <= 63
@@ -238,17 +253,25 @@ resource "aws_eks_node_group" "burst" {
 #
 # The node-template tags tell the autoscaler what a burst node will look like while the group
 # is at 0 and there is no node to read. Without the taint template, it cannot tell that a pod
-# tolerating the burst taint fits there, or that a pod without the toleration does not.
+# tolerating the burst taint fits there, or that a pod without the toleration does not. Every
+# burst label gets a template tag, so a pod that selects one of them (a nodeSelector on
+# burst_labels) is matched to the group while it is at 0, whether or not the autoscaler's role
+# may call eks:DescribeNodegroup.
 
 locals {
   burst_asg_tags = merge([
     for zone in keys(local.burst_zones) : {
-      for key, value in {
-        "k8s.io/cluster-autoscaler/enabled"                                         = "true"
-        "k8s.io/cluster-autoscaler/${var.cluster_name}"                             = "owned"
-        "k8s.io/cluster-autoscaler/node-template/label/${local.capacity_label_key}" = "burst"
-        "k8s.io/cluster-autoscaler/node-template/taint/${local.burst_taint.key}"    = "${local.burst_taint.value}:${local.burst_taint.effect}"
-      } : "${zone}|${key}" => { zone = zone, key = key, value = value }
+      for key, value in merge(
+        {
+          for label_key, label_value in local.burst_labels :
+          "k8s.io/cluster-autoscaler/node-template/label/${label_key}" => label_value
+        },
+        {
+          "k8s.io/cluster-autoscaler/enabled"                                      = "true"
+          "k8s.io/cluster-autoscaler/${var.cluster_name}"                          = "owned"
+          "k8s.io/cluster-autoscaler/node-template/taint/${local.burst_taint.key}" = "${local.burst_taint.value}:${local.burst_taint.effect}"
+        },
+      ) : "${zone}|${key}" => { zone = zone, key = key, value = value }
     }
   ]...)
 }

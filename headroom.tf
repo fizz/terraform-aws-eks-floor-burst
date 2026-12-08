@@ -36,6 +36,15 @@ resource "kubernetes_deployment_v1" "headroom" {
   # would hold the apply for the provider's full timeout and then fail it.
   wait_for_rollout = false
 
+  # The placeholder holds spare room on the floor. With no floor it would only start a burst
+  # node and keep it up.
+  lifecycle {
+    precondition {
+      condition     = local.floor_node_count >= 1
+      error_message = "enable_headroom needs at least one zone with floor_size >= 1. For burst-only groups, set enable_headroom = false."
+    }
+  }
+
   spec {
     replicas = var.headroom_replicas
 
